@@ -13,7 +13,8 @@ Logs go to stderr (`docker logs`). Increase VAR_DEBUG to log more.
 * VAR_CLIENT="no" (set to yes to wrap a plain local listener in TLS towards a remote TLS server)
 * VAR_DEBUG="5" (stunnel debug level, 0-7)
 * VAR_DELAY="no"
-* VAR_VERIFY_CHAIN="no"
+* VAR_VERIFY_CHAIN="no" (yes = verify the peer certificate chain against VAR_CA_FILE, see Certificate verification)
+* VAR_VERIFY_PEER="no" (yes = only trust the exact certificate found in VAR_CA_FILE, i e pinning)
 * VAR_CA_FILE="/etc/ssl/certs/ca-certificates.crt"
 * VAR_CONFIG_DIR="/etc/stunnel"
 * VAR_CONFIG_FILE="/etc/stunnel/generated.conf"
@@ -26,10 +27,33 @@ Logs go to stderr (`docker logs`). Increase VAR_DEBUG to log more.
 ### Runtime variables
 * VAR_HOST (host to connect to, required unless you provide your own configuration file)
 * VAR_PORT (port to connect to, required unless you provide your own configuration file)
-* VAR_VERIFY (stunnel verify level, 1-4. Optional)
+* VAR_CHECK_HOST (host name the peer certificate must match. Optional, single value)
+* VAR_CHECK_IP (IP address the peer certificate must match. Optional, single value)
+* VAR_SNI (server name sent to the remote server. Optional, client mode only)
 * VAR_PROTOCOL (stunnel protocol negotiation, f ex pgsql. Optional)
 * VAR_CIPHERS (stunnel ciphers. Optional)
 * VAR_PSKSECRETS_FILE (file with PSK secrets. Optional)
+
+## Certificate verification
+Verification is off by default. Use VAR_VERIFY_CHAIN or VAR_VERIFY_PEER, not both.
+
+| Situation | Settings |
+| --- | --- |
+| Server without client authentication | none (default) |
+| Server requiring client certificates (mutual TLS) | VAR_VERIFY_CHAIN=yes and VAR_CA_FILE=your own CA |
+| Client verifying the remote server | VAR_CLIENT=yes, VAR_VERIFY_CHAIN=yes, VAR_CHECK_HOST (or VAR_CHECK_IP) and VAR_SNI |
+| Client trusting only one known certificate | VAR_CLIENT=yes, VAR_VERIFY_PEER=yes and VAR_CA_FILE=that certificate |
+
+**Mutual TLS:** the default VAR_CA_FILE is the public CA bundle. With VAR_VERIFY_CHAIN=yes on a server, that would accept client certificates signed by any public CA. Always point VAR_CA_FILE at your own CA.
+
+**Client mode:** VAR_VERIFY_CHAIN only proves that the certificate was signed by a trusted CA. Add VAR_CHECK_HOST or VAR_CHECK_IP to also check that it belongs to the server you connect to. A warning is logged at startup if they are missing.
+
+Example, protect a local plaintext client and verify the remote server:
+
+    docker run -d \
+      -e VAR_CLIENT=yes -e VAR_HOST=db.example.com -e VAR_PORT=5432 -e VAR_LISTEN_PORT=8432 \
+      -e VAR_VERIFY_CHAIN=yes -e VAR_CHECK_HOST=db.example.com -e VAR_SNI=db.example.com \
+      ghcr.io/kristianstad/stunnel
 
 ## Certificate and private key
 If VAR_KEY_FILE is missing or empty, a self-signed certificate and key are generated at startup (VAR_CERT_CN, VAR_CERT_DAYS). To use your own, mount them and point VAR_CERT_FILE and VAR_KEY_FILE at them. The files must be readable by the stunnel user (uid 102, gid 0).
@@ -68,7 +92,7 @@ Can drop all but CHOWN, SETPCAP, SETGID and SETUID.
 | STUNNEL_CRT | VAR_CERT_FILE |
 | STUNNEL_DELAY | VAR_DELAY |
 | STUNNEL_PROTOCOL | VAR_PROTOCOL |
-| STUNNEL_VERIFY | VAR_VERIFY |
+| STUNNEL_VERIFY | removed (obsolete in stunnel), use VAR_VERIFY_CHAIN or VAR_VERIFY_PEER. The container refuses to start if VAR_VERIFY is set |
 
 * Runs as a non-privileged user, without `setuid`/`setgid` in the configuration.
 * Logs to stderr instead of /var/log/stunnel/stunnel.log.
