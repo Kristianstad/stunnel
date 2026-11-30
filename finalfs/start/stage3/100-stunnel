@@ -24,6 +24,7 @@ stunnel_stage3() (
 
     service="${VAR_SERVICE:-stunnel}"
     listen="${VAR_LISTEN_PORT:-8443}"
+    listen_addr="${VAR_LISTEN_ADDRESS:-}"
     host="${VAR_HOST:-}"
     port="${VAR_PORT:-}"
     client="${VAR_CLIENT:-no}"
@@ -79,6 +80,9 @@ stunnel_stage3() (
         [ -n "$host" ] || fail "VAR_HOST is not set (host to connect to)"
         is_port "$port" || fail "VAR_PORT must be a port number (port to connect to), got '$port'"
         is_port "$listen" || fail "VAR_LISTEN_PORT must be a port number, got '$listen'"
+        case "$listen_addr" in
+            *[!A-Za-z0-9.:_-]*) fail "VAR_LISTEN_ADDRESS contains invalid characters: '$listen_addr'" ;;
+        esac
         yesno VAR_CLIENT "$client"
         yesno VAR_DELAY "$delay"
         yesno VAR_VERIFY_CHAIN "$verify_chain"
@@ -97,25 +101,37 @@ stunnel_stage3() (
     fi
 
     # --- 1. Certificate and private key --------------------------------------
-    if [ ! -s "$key" ]; then
-        [ ! -s "$crt" ] || fail "certificate $crt exists but private key $key is missing or empty"
-        case "$days" in ''|*[!0-9]*) fail "VAR_CERT_DAYS must be a number" ;; esac
-        case "$cn" in
-            *[!0-9.]*) san="DNS:$cn" ;;
-            *)         san="IP:$cn" ;;
-        esac
-        echo "stunnel: no private key at $key, generating a self-signed certificate (CN=$cn, $days days)" >&2
-        out=$(openssl req -x509 -nodes -newkey rsa:2048 -days "$days" \
-            -keyout "$key.new" -out "$crt.new" \
-            -subj "/CN=$cn" -addext "subjectAltName=$san" 2>&1) || {
-            echo "$out" >&2
-            fail "openssl failed to generate a self-signed certificate"
-        }
-        place "$key.new" "$key" 600
-        place "$crt.new" "$crt" 644
-    elif [ ! -s "$crt" ]; then
-        fail "private key $key exists but certificate $crt is missing or empty"
+    # A client that does not present a certificate (no mutual TLS) needs none.
+    # Only applies when the configuration is generated here: a configuration
+    # provided by you may refer to the certificate and key.
+    client_only=no
+    if [ ! -s "$cfg" ] && [ "$client" = yes ] && [ ! -s "$key" ] && [ ! -s "$crt" ]; then
+        client_only=yes
     fi
+
+    ensure_certificate() {
+        if [ ! -s "$key" ]; then
+            [ ! -s "$crt" ] || fail "certificate $crt exists but private key $key is missing or empty"
+            case "$days" in ''|*[!0-9]*) fail "VAR_CERT_DAYS must be a number" ;; esac
+            case "$cn" in
+                *[!0-9.]*) san="DNS:$cn" ;;
+                *)         san="IP:$cn" ;;
+            esac
+            echo "stunnel: no private key at $key, generating a self-signed certificate (CN=$cn, $days days)" >&2
+            out=$(openssl req -x509 -nodes -newkey rsa:2048 -days "$days" \
+                -keyout "$key.new" -out "$crt.new" \
+                -subj "/CN=$cn" -addext "subjectAltName=$san" 2>&1) || {
+                echo "$out" >&2
+                fail "openssl failed to generate a self-signed certificate"
+            }
+            place "$key.new" "$key" 600
+            place "$crt.new" "$crt" 644
+        elif [ ! -s "$crt" ]; then
+            fail "private key $key exists but certificate $crt is missing or empty"
+        fi
+    }
+
+    [ "$client_only" = yes ] || ensure_certificate
 
     # --- 2. Configuration ------------------------------------------------------
     if [ -s "$cfg" ]; then
@@ -132,16 +148,15 @@ socket = l:TCP_NODELAY=1
 socket = r:TCP_NODELAY=1
 sslVersionMin = TLSv1.2
 client = ${client}
-cert = ${crt}
-key = ${key}
 verifyChain = ${verify_chain}
 verifyPeer = ${verify_peer}
 EOF
+        [ "$client_only" = yes ] || printf 'cert = %s\nkey = %s\n' "$crt" "$key"
         [ ! -s "$ca" ] || printf 'CAfile = %s\n' "$ca"
         cat <<EOF
 
 [${service}]
-accept = ${listen}
+accept = ${listen_addr:+$listen_addr:}${listen}
 connect = ${host}:${port}
 delay = ${delay}
 EOF
