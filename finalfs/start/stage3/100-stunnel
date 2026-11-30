@@ -29,8 +29,11 @@ stunnel_stage3() (
     client="${VAR_CLIENT:-no}"
     debug="${VAR_DEBUG:-5}"
     delay="${VAR_DELAY:-no}"
-    verify="${VAR_VERIFY:-}"
     verify_chain="${VAR_VERIFY_CHAIN:-no}"
+    verify_peer="${VAR_VERIFY_PEER:-no}"
+    check_host="${VAR_CHECK_HOST:-}"
+    check_ip="${VAR_CHECK_IP:-}"
+    sni="${VAR_SNI:-}"
     protocol="${VAR_PROTOCOL:-}"
     ciphers="${VAR_CIPHERS:-}"
     psk="${VAR_PSKSECRETS_FILE:-}"
@@ -47,6 +50,14 @@ stunnel_stage3() (
             ''|*[!0-9]*) return 1 ;;
         esac
         [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+    }
+
+    # yesno <VAR name> <value>
+    yesno() {
+        case "$2" in
+            yes|no) ;;
+            *) fail "$1 must be yes or no, got '$2'" ;;
+        esac
     }
 
     # Print "name = value", but only if value is non-empty.
@@ -68,6 +79,21 @@ stunnel_stage3() (
         [ -n "$host" ] || fail "VAR_HOST is not set (host to connect to)"
         is_port "$port" || fail "VAR_PORT must be a port number (port to connect to), got '$port'"
         is_port "$listen" || fail "VAR_LISTEN_PORT must be a port number, got '$listen'"
+        yesno VAR_CLIENT "$client"
+        yesno VAR_DELAY "$delay"
+        yesno VAR_VERIFY_CHAIN "$verify_chain"
+        yesno VAR_VERIFY_PEER "$verify_peer"
+        [ -z "${VAR_VERIFY:-}" ] || fail "VAR_VERIFY has been removed (obsolete in stunnel), use VAR_VERIFY_CHAIN or VAR_VERIFY_PEER"
+        if [ -n "$sni" ] && [ "$client" != yes ]; then
+            fail "VAR_SNI is only supported in client mode (VAR_CLIENT=yes)"
+        fi
+        if [ "$verify_chain" = no ] && [ "$verify_peer" = no ]; then
+            if [ -n "$check_host$check_ip" ]; then
+                echo "stunnel: warning: VAR_CHECK_HOST/VAR_CHECK_IP have no effect unless VAR_VERIFY_CHAIN or VAR_VERIFY_PEER is yes" >&2
+            fi
+        elif [ "$client" = yes ] && [ "$verify_chain" = yes ] && [ -z "$check_host$check_ip" ]; then
+            echo "stunnel: warning: client mode with VAR_VERIFY_CHAIN=yes but no VAR_CHECK_HOST/VAR_CHECK_IP, the server's identity is not checked" >&2
+        fi
     fi
 
     # --- 1. Certificate and private key --------------------------------------
@@ -109,6 +135,7 @@ client = ${client}
 cert = ${crt}
 key = ${key}
 verifyChain = ${verify_chain}
+verifyPeer = ${verify_peer}
 EOF
         [ ! -s "$ca" ] || printf 'CAfile = %s\n' "$ca"
         cat <<EOF
@@ -118,7 +145,9 @@ accept = ${listen}
 connect = ${host}:${port}
 delay = ${delay}
 EOF
-        opt verify "$verify"
+        opt sni "$sni"
+        opt checkHost "$check_host"
+        opt checkIP "$check_ip"
         opt protocol "$protocol"
         opt ciphers "$ciphers"
         [ ! -s "$psk" ] || printf 'PSKsecrets = %s\n' "$psk"
