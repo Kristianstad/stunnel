@@ -53,6 +53,7 @@ ENV VAR_LINUX_USER="stunnel" \
     VAR_DEBUG="5" \
     VAR_DELAY="no" \
     VAR_VERIFY_CHAIN="no" \
+    VAR_VERIFY_PEER="no" \
     VAR_CA_FILE="/etc/ssl/certs/ca-certificates.crt" \
     VAR_CONFIG_DIR="/etc/stunnel" \
     VAR_CONFIG_FILE="/etc/stunnel/generated.conf" \
