@@ -25,6 +25,7 @@ Logs go to stderr (`docker logs`). Increase VAR_DEBUG to log more.
 * VAR_FINAL_COMMAND='stunnel $VAR_CONFIG_FILE'
 
 ### Runtime variables
+* VAR_LISTEN_ADDRESS (address to listen on, f ex 0.0.0.0 or 127.0.0.1. Optional, default is all addresses, IPv4 and IPv6)
 * VAR_HOST (host to connect to, required unless you provide your own configuration file)
 * VAR_PORT (port to connect to, required unless you provide your own configuration file)
 * VAR_CHECK_HOST (host name the peer certificate must match. Optional, single value)
@@ -60,8 +61,10 @@ If VAR_KEY_FILE is missing or empty, a self-signed certificate and key are gener
 
 The container refuses to start if only one of the certificate and the key is present.
 
+In client mode with a generated configuration (VAR_CLIENT=yes), no certificate is generated and none is used, unless you provide both VAR_CERT_FILE and VAR_KEY_FILE. Provide them to present a client certificate (mutual TLS).
+
 ## Your own stunnel configuration
-If VAR_CONFIG_FILE exists and is not empty, it is used as it is and no configuration is generated (VAR_HOST and VAR_PORT are then not needed). The generated certificate and key are still created at VAR_CERT_FILE and VAR_KEY_FILE if missing, so your configuration can refer to them. Note that `setuid`, `setgid` and `chroot` must not be used, since stunnel never runs as root.
+If VAR_CONFIG_FILE exists and is not empty, it is used as it is and no configuration is generated (VAR_HOST and VAR_PORT are then not needed). The generated certificate and key are still created at VAR_CERT_FILE and VAR_KEY_FILE if missing, so your configuration can refer to them. This also applies in client mode. Note that `setuid`, `setgid` and `chroot` must not be used, since stunnel never runs as root.
 
 ## Example
 Secure an LDAP container named `directory` on port 636:
@@ -73,7 +76,7 @@ Secure an LDAP container named `directory` on port 636:
       ghcr.io/kristianstad/stunnel
 
 ## Healthcheck
-`healthcheck` (same program as in tcp_proxy) is included. Without arguments it connects to 127.0.0.1 on VAR_LISTEN_PORT. Use it without `--tls`: that option performs a PostgreSQL SSLRequest before the TLS handshake and is not meant for stunnel. Each check is a plain TCP connect, which stunnel logs as an "unexpected eof" error.
+`healthcheck` (same program as in tcp_proxy) is included. Without arguments it connects to 127.0.0.1 on VAR_LISTEN_PORT. Use it without `--tls`: that option performs a PostgreSQL SSLRequest before the TLS handshake and is not meant for stunnel. Each check is a plain TCP connect, which stunnel logs as an "unexpected eof" error. The check connects to 127.0.0.1, so it reports unhealthy if you set VAR_LISTEN_ADDRESS to anything other than 0.0.0.0 or 127.0.0.1.
 
 ## Capabilities
 Can drop all but CHOWN, SETPCAP, SETGID and SETUID.
@@ -82,7 +85,7 @@ Can drop all but CHOWN, SETPCAP, SETGID and SETUID.
 | dweomer/stunnel | This image |
 | --- | --- |
 | STUNNEL_SERVICE | VAR_SERVICE |
-| STUNNEL_ACCEPT | VAR_LISTEN_PORT (port only, >=1024) |
+| STUNNEL_ACCEPT | VAR_LISTEN_ADDRESS (optional) and VAR_LISTEN_PORT (>=1024) |
 | STUNNEL_CONNECT=host:port | VAR_HOST and VAR_PORT |
 | STUNNEL_CLIENT | VAR_CLIENT |
 | STUNNEL_DEBUG (default 7) | VAR_DEBUG (default 5) |
