@@ -15,6 +15,10 @@ Logs go to stderr (`docker logs`). Increase VAR_DEBUG to log more.
 * VAR_DELAY="no"
 * VAR_VERIFY_CHAIN="no" (yes = verify the peer certificate chain against VAR_CA_FILE, see Certificate verification)
 * VAR_VERIFY_PEER="no" (yes = only trust the exact certificate found in VAR_CA_FILE, i e pinning)
+* VAR_KEEPALIVE="yes" (TCP keepalive, see Keepalive and idle timeout)
+* VAR_KEEPALIVE_IDLE="60" (seconds without traffic before the first keepalive probe)
+* VAR_KEEPALIVE_INTVL="10" (seconds between keepalive probes)
+* VAR_KEEPALIVE_CNT="3" (unanswered probes before the connection is closed)
 * VAR_CA_FILE="/etc/ssl/certs/ca-certificates.crt"
 * VAR_CONFIG_DIR="/etc/stunnel"
 * VAR_CONFIG_FILE="/etc/stunnel/generated.conf"
@@ -26,6 +30,7 @@ Logs go to stderr (`docker logs`). Increase VAR_DEBUG to log more.
 
 ### Runtime variables
 * VAR_LISTEN_ADDRESS (address to listen on, f ex 0.0.0.0 or 127.0.0.1. Optional, default is all addresses, IPv4 and IPv6)
+* VAR_TIMEOUT_IDLE (seconds a connection may be idle before stunnel closes it. Optional, stunnel default is 43200)
 * VAR_HOST (host to connect to, required unless you provide your own configuration file)
 * VAR_PORT (port to connect to, required unless you provide your own configuration file)
 * VAR_CHECK_HOST (host name the peer certificate must match. Optional, single value)
@@ -34,6 +39,11 @@ Logs go to stderr (`docker logs`). Increase VAR_DEBUG to log more.
 * VAR_PROTOCOL (stunnel protocol negotiation, f ex pgsql. Optional)
 * VAR_CIPHERS (stunnel ciphers. Optional)
 * VAR_PSKSECRETS_FILE (file with PSK secrets. Optional)
+
+## Keepalive and idle timeout
+TCP keepalive is enabled by default on both sides of the proxy: towards the client and towards the remote host. After VAR_KEEPALIVE_IDLE seconds without traffic a probe is sent, and then every VAR_KEEPALIVE_INTVL seconds. After VAR_KEEPALIVE_CNT unanswered probes the connection is closed. With the defaults a dead peer is detected after about 90 seconds (60 + 10 x 3), compared with more than two hours with typical kernel defaults. The probes also stop firewalls and overlay networks from dropping connections that are idle but still in use. Set VAR_KEEPALIVE="no" to disable.
+
+VAR_TIMEOUT_IDLE is the number of seconds a connection can go without any data in either direction before stunnel closes it. Keepalive probes do not count as data. Set it higher than the idle timeout of whatever connects to stunnel (f ex a proxy with a connection pool), otherwise that client may try to reuse a connection that stunnel has just closed. An idle timeout is logged as "Connection reset".
 
 ## Certificate verification
 Verification is off by default. Use VAR_VERIFY_CHAIN or VAR_VERIFY_PEER, not both.
@@ -97,6 +107,7 @@ Can drop all but CHOWN, SETPCAP, SETGID and SETUID.
 | STUNNEL_PROTOCOL | VAR_PROTOCOL |
 | STUNNEL_VERIFY | removed (obsolete in stunnel), use VAR_VERIFY_CHAIN or VAR_VERIFY_PEER. The container refuses to start if VAR_VERIFY is set |
 
+* TCP keepalive is enabled by default (VAR_KEEPALIVE).
 * Runs as a non-privileged user, without `setuid`/`setgid` in the configuration.
 * Logs to stderr instead of /var/log/stunnel/stunnel.log.
 * The CA file and certificate are no longer added to the system trust store at startup.
