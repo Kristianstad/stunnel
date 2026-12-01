@@ -25,6 +25,11 @@ stunnel_stage3() (
     service="${VAR_SERVICE:-stunnel}"
     listen="${VAR_LISTEN_PORT:-8443}"
     listen_addr="${VAR_LISTEN_ADDRESS:-}"
+    keepalive="${VAR_KEEPALIVE:-yes}"
+    ka_idle="${VAR_KEEPALIVE_IDLE:-}"
+    ka_intvl="${VAR_KEEPALIVE_INTVL:-}"
+    ka_cnt="${VAR_KEEPALIVE_CNT:-}"
+    timeout_idle="${VAR_TIMEOUT_IDLE:-}"
     host="${VAR_HOST:-}"
     port="${VAR_PORT:-}"
     client="${VAR_CLIENT:-no}"
@@ -51,6 +56,13 @@ stunnel_stage3() (
             ''|*[!0-9]*) return 1 ;;
         esac
         [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+    }
+
+    is_uint() {
+        case "$1" in
+            ''|*[!0-9]*) return 1 ;;
+        esac
+        [ "$1" -ge 1 ]
     }
 
     # yesno <VAR name> <value>
@@ -87,6 +99,11 @@ stunnel_stage3() (
         yesno VAR_DELAY "$delay"
         yesno VAR_VERIFY_CHAIN "$verify_chain"
         yesno VAR_VERIFY_PEER "$verify_peer"
+        yesno VAR_KEEPALIVE "$keepalive"
+        [ -z "$ka_idle" ] || is_uint "$ka_idle" || fail "VAR_KEEPALIVE_IDLE must be a positive number of seconds, got '$ka_idle'"
+        [ -z "$ka_intvl" ] || is_uint "$ka_intvl" || fail "VAR_KEEPALIVE_INTVL must be a positive number of seconds, got '$ka_intvl'"
+        [ -z "$ka_cnt" ] || is_uint "$ka_cnt" || fail "VAR_KEEPALIVE_CNT must be a positive number, got '$ka_cnt'"
+        [ -z "$timeout_idle" ] || is_uint "$timeout_idle" || fail "VAR_TIMEOUT_IDLE must be a positive number of seconds, got '$timeout_idle'"
         [ -z "${VAR_VERIFY:-}" ] || fail "VAR_VERIFY has been removed (obsolete in stunnel), use VAR_VERIFY_CHAIN or VAR_VERIFY_PEER"
         if [ -n "$sni" ] && [ "$client" != yes ]; then
             fail "VAR_SNI is only supported in client mode (VAR_CLIENT=yes)"
@@ -152,6 +169,14 @@ verifyChain = ${verify_chain}
 verifyPeer = ${verify_peer}
 EOF
         [ "$client_only" = yes ] || printf 'cert = %s\nkey = %s\n' "$crt" "$key"
+        if [ "$keepalive" = yes ]; then
+            for side in l r; do
+                printf 'socket = %s:SO_KEEPALIVE=1\n' "$side"
+                [ -z "$ka_idle" ] || printf 'socket = %s:TCP_KEEPIDLE=%s\n' "$side" "$ka_idle"
+                [ -z "$ka_intvl" ] || printf 'socket = %s:TCP_KEEPINTVL=%s\n' "$side" "$ka_intvl"
+                [ -z "$ka_cnt" ] || printf 'socket = %s:TCP_KEEPCNT=%s\n' "$side" "$ka_cnt"
+            done
+        fi
         [ ! -s "$ca" ] || printf 'CAfile = %s\n' "$ca"
         cat <<EOF
 
@@ -163,6 +188,7 @@ EOF
         opt sni "$sni"
         opt checkHost "$check_host"
         opt checkIP "$check_ip"
+        opt TIMEOUTidle "$timeout_idle"
         opt protocol "$protocol"
         opt ciphers "$ciphers"
         [ ! -s "$psk" ] || printf 'PSKsecrets = %s\n' "$psk"
